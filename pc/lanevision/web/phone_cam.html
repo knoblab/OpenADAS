@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>LaneVision USB Phone Streamer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0D1117; color: #F3F6FA; font-family: system-ui, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 16px; gap: 14px;
+    }
+    video { width: 100%; max-width: 480px; border-radius: 14px; background: #161B24; }
+    .card {
+      width: 100%; max-width: 480px; background: #161B24; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    button {
+      background: #2D7FF9; color: #fff; border: none; padding: 12px; border-radius: 10px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    .row { display: flex; justify-content: space-between; font-size: 13px; color: #8E98A8; }
+  </style>
+</head>
+<body>
+  <video id="preview" autoplay playsinline muted></video>
+  <div class="card">
+    <button id="btn-start">Start Rear Camera + GPS Stream</button>
+    <div class="row"><span>Status</span><span id="status">Idle</span></div>
+    <div class="row"><span>Stream FPS</span><span id="fps">0</span></div>
+    <div class="row"><span>GPS Speed</span><span id="gps">-- km/h</span></div>
+  </div>
+  <script>
+    const video = document.getElementById("preview");
+    const statusEl = document.getElementById("status");
+    const fpsEl = document.getElementById("fps");
+    const gpsEl = document.getElementById("gps");
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+
+    let ws = null;
+    let running = false;
+    let frames = 0;
+    let lastFpsTs = performance.now();
+
+    document.getElementById("btn-start").addEventListener("click", async () => {
+      if (running) return;
+      try {
+        if ("wakeLock" in navigator) {
+          navigator.wakeLock.request("screen").catch(() => {});
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 360 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${proto}//${location.host}/ws/phone-ingest`);
+        ws.onopen = () => {
+          running = true;
+          statusEl.textContent = "Streaming to PC";
+          pumpFrame();
+        };
+        ws.onclose = () => { running = false; statusEl.textContent = "Disconnected"; };
+
+        if ("geolocation" in navigator) {
+          navigator.geolocation.watchPosition((pos) => {
+            const spd = pos.coords.speed;
+            if (spd !== null && spd !== undefined) {
+              gpsEl.textContent = `${(spd * 3.6).toFixed(1)} km/h`;
+              if (ws && ws.readyState === 1) {
+                ws.send(JSON.stringify({ speed_mps: spd }));
+              }
+            }
+          }, () => {}, { enableHighAccuracy: true, maximumAge: 500 });
+        }
+
+        window.addEventListener("devicemotion", (ev) => {
+          if (ws && ws.readyState === 1 && ev.acceleration) {
+            ws.send(JSON.stringify({ accel_z: ev.acceleration.z || 0 }));
+          }
+        });
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
+    });
+
+    function pumpFrame() {
+      if (!running || !ws || ws.readyState !== 1) return;
+      ctx.drawImage(video, 0, 0, 640, 360);
+      canvas.toBlob((blob) => {
+        if (blob && ws && ws.readyState === 1 && ws.bufferedAmount < 256000) {
+          ws.send(blob);
+          frames++;
+          const now = performance.now();
+          if (now - lastFpsTs >= 1000) {
+            fpsEl.textContent = frames.toString();
+            frames = 0;
+            lastFpsTs = now;
+          }
+        }
+        setTimeout(pumpFrame, 40); // ~25 FPS over USB
+      }, "image/jpeg", 0.72);
+    }
+  </script>
+</body>
+</html>

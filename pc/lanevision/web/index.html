@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LaneVision PC — 3D Driving Visualization</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-root">
+    <!-- Main 3D / AR Viewport -->
+    <div id="viewport-stage" class="viewport-stage">
+      <canvas id="gl-canvas"></canvas>
+      <canvas id="ar-canvas"></canvas>
+    </div>
+
+    <!-- Top Status Bar -->
+    <div class="top-bar">
+      <div class="status-group">
+        <div class="glass-pill status-pill">
+          <span id="conn-dot" class="dot warn"></span>
+          <span id="source-label">IDLE — READY</span>
+        </div>
+      </div>
+      <div class="action-group">
+        <button id="btn-pip" class="icon-btn" title="Toggle PIP Camera">PIP</button>
+        <button id="btn-theme" class="icon-btn" title="Toggle Day / Night">Day</button>
+        <button id="btn-diag" class="icon-btn active" title="Toggle Diagnostics">Diag</button>
+        <button id="btn-drawer" class="icon-btn">Sources &amp; Setup</button>
+      </div>
+    </div>
+
+    <!-- Speedometer & Lead Proximity HUD -->
+    <div class="speed-hud">
+      <div class="speed-row">
+        <span id="speed-value" class="speed-value">0</span>
+        <span id="speed-unit" class="speed-unit">km/h</span>
+      </div>
+      <div id="tl-badge" class="tl-badge">
+        <span class="tl-lamp red"></span>
+        <span class="tl-lamp yellow"></span>
+        <span class="tl-lamp green"></span>
+        <span id="tl-text" class="tl-text">SIGNAL</span>
+      </div>
+      <div id="lane-strip" class="lane-strip"></div>
+      <div class="hud-badges">
+        <div id="hold-badge" class="hold-badge">
+          <span class="hold-circle">H</span>
+          <span>HOLD</span>
+        </div>
+        <div id="lead-badge" class="lead-badge">
+          <span id="lead-text">LEAD 24.0 m</span>
+        </div>
+        <div id="inter-badge" class="lead-badge">
+          <span id="inter-dot" class="dot" style="display:none;"></span>
+          <span id="inter-text">INTERSECTION</span>
+        </div>
+        <div id="lc-badge" class="lead-badge">
+          <span id="lc-text">LANE CHANGE</span>
+        </div>
+        <div id="merge-badge" class="lead-badge">
+          <span id="merge-text">MERGE</span>
+        </div>
+        <div id="rural-badge" class="lead-badge">
+          <span>UNMARKED ROAD</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact PIP Camera Preview -->
+    <div id="pip-box" class="pip-box hidden" title="Click to switch to AR view">
+      <img id="pip-img" alt="Live Camera PIP" />
+      <span class="pip-tag">CAM</span>
+    </div>
+
+    <!-- Video Scrubber Bar -->
+    <div id="video-bar" class="glass-pill video-bar">
+      <button id="btn-play-pause" class="secondary-btn">Pause</button>
+      <input id="video-seek" type="range" min="0" max="1000" value="0" />
+      <span id="video-time" class="video-time">0:00 / 0:00</span>
+    </div>
+
+    <!-- Diagnostics Pill -->
+    <div id="diag-pill" class="glass-pill diag-pill">
+      -- FPS · YOLO -- ms · Lane -- ms
+    </div>
+
+    <!-- Bottom View Switcher -->
+    <div class="glass-pill bottom-dock">
+      <button class="dock-btn active" data-view="3d">3D View</button>
+      <button class="dock-btn" data-view="ar">AR Overlay</button>
+      <button class="dock-btn" data-view="split">Split</button>
+    </div>
+
+    <!-- Sources & Calibration Drawer -->
+    <div id="drawer" class="glass-pill drawer open">
+      <div class="drawer-section">
+        <h3>1. Input Source</h3>
+        <div class="btn-row">
+          <button id="src-idle" class="secondary-btn">Stop / Idle</button>
+          <button id="src-webcam" class="secondary-btn">PC / USB Webcam</button>
+        </div>
+        <div class="btn-row" style="margin-top:4px;">
+          <button id="prof-fast" class="primary-btn" style="flex:1;">YOLO11n Fast (SD865)</button>
+          <button id="prof-accurate" class="secondary-btn" style="flex:1;">YOLO11s Accurate</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>2. Upload Dashcam Video</h3>
+        <div id="drop-zone" class="drop-zone">
+          Drop MP4 / MOV / AVI here or click to select
+          <input id="video-file-input" type="file" accept="video/*" hidden />
+        </div>
+        <div id="video-status" class="small-note">No video uploaded yet.</div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>3. USB Smartphone Camera + GPS</h3>
+        <div class="btn-row">
+          <button id="btn-adb-check" class="secondary-btn">Check USB</button>
+          <button id="btn-adb-connect" class="primary-btn">Connect Phone (ADB)</button>
+        </div>
+        <div id="adb-status" class="small-note">
+          Enable USB Debugging on your Android phone, plug in USB, and click Connect Phone.
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>4. Camera &amp; Speed Calibration</h3>
+        <div class="slider-row">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="cal-auto-cal" type="checkbox" checked />
+            <span>Auto Calibrate (Horizon/HFOV)</span>
+          </label>
+        </div>
+        <div class="slider-row">
+          <span>HFOV (°)</span>
+          <input id="cal-hfov" type="range" min="55" max="160" step="1" value="68" />
+          <span id="cal-hfov-val">68°</span>
+        </div>
+        <div class="btn-row" style="gap:4px;">
+          <button id="hfov-70" class="secondary-btn" style="flex:1;padding:5px 6px;font-size:11.5px;">70° Phone</button>
+          <button id="hfov-108" class="secondary-btn" style="flex:1;padding:5px 6px;font-size:11.5px;">108° Dashcam</button>
+          <button id="hfov-155" class="secondary-btn" style="flex:1;padding:5px 6px;font-size:11.5px;">155° ActionCam</button>
+        </div>
+        <div class="slider-row">
+          <span>Horizon</span>
+          <input id="cal-horizon" type="range" min="0.25" max="0.65" step="0.01" value="0.46" />
+          <span id="cal-horizon-val">0.46</span>
+        </div>
+        <div class="slider-row">
+          <span>Height (m)</span>
+          <input id="cal-height" type="range" min="0.80" max="2.20" step="0.05" value="1.25" />
+          <span id="cal-height-val">1.25</span>
+        </div>
+        <div class="slider-row">
+          <span>Video Speed</span>
+          <input id="cal-speed" type="range" min="0" max="140" step="2" value="60" />
+          <span id="cal-speed-val">60 km/h</span>
+        </div>
+        <div class="slider-row">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="cal-auto-hood" type="checkbox" checked />
+            <span>Auto Mask Dashboard</span>
+          </label>
+          <span id="cal-hood-val">Auto</span>
+        </div>
+        <div class="slider-row">
+          <span>Hood Cutoff</span>
+          <input id="cal-hood" type="range" min="0.58" max="0.98" step="0.01" value="0.98" disabled />
+        </div>
+        <div class="btn-row">
+          <button id="btn-speed-auto" class="secondary-btn">Use Auto (Vision / GPS)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

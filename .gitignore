@@ -1,0 +1,18 @@
+/2024-hyundai-elantra-n (1).zip
+/2025-hyundai-tucson-plug-in-hybrid.zip
+
+# AI models & OpenVINO cache (install via install_models.bat)
+models/*.tflite
+models/*.onnx
+models/*.pt
+models/.ov_cache/
+
+# Uploaded test videos & generated proxies
+pc/uploads/
+
+# Python / IDE / test caches
+.venv/
+pc/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
